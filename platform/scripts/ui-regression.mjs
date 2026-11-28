@@ -125,7 +125,14 @@ const auditPage = async (page, label) => {
         el.scrollTop = before;
         return reachable;
       });
-      return { overflow: document.documentElement.scrollWidth > innerWidth + 1, scrollChecks };
+      const root = document.documentElement;
+      const body = document.body;
+      return {
+        overflow: root.scrollWidth > innerWidth + 1,
+        verticalOverflow: Math.max(root.scrollHeight, body.scrollHeight) > innerHeight + 1,
+        rootOverscrollContained: getComputedStyle(root).overscrollBehaviorY === "none",
+        scrollChecks,
+      };
     });
     const where = `${label}, ${theme}, ${width}px`;
     check(result.violations.length === 0, `${where}: WCAG 2.2 AA (${result.passes.length} rules passed; ${result.violations.length} violations)`);
@@ -133,7 +140,9 @@ const auditPage = async (page, label) => {
       console.error(`${where}: ${violation.id}: ${violation.help}`);
       for (const node of violation.nodes) console.error(`  ${node.target.join(" ")}: ${node.failureSummary}`);
     }
-    check(!geometry.overflow, `${where}: no page overflow`);
+    check(!geometry.overflow, `${where}: no horizontal page overflow`);
+    check(!geometry.verticalOverflow, `${where}: the window has no vertical scroll`);
+    check(geometry.rootOverscrollContained, `${where}: the document contains vertical overscroll`);
     check(geometry.scrollChecks.every(Boolean), `${where}: scroll regions reach their content (${geometry.scrollChecks.length})`);
     auditResults.push({ label, theme, width, passedRules: result.passes.length, violations: result.violations.map((item) => ({ id: item.id, impact: item.impact, targets: item.nodes.map((node) => node.target) })), ...geometry });
   }
@@ -1187,7 +1196,7 @@ await context.route("**/*", (route) => {
         grounding: index === 0 ? [{
           ref: "doi:10.1234/long-abstract", confidence: 0.84,
           title: "Long abstract citation fixture", year: 2026, venue: "Synthetic study methods journal",
-          why: "A deliberately long synthetic abstract tests the citation popover: " + "This paper discusses the research context, study methods, participant population, task materials, measures, analysis plan, and limitations in detail. ".repeat(18),
+          why: "A deliberately long synthetic abstract tests the inline citation: " + "This paper discusses the research context, study methods, participant population, task materials, measures, analysis plan, and limitations in detail. ".repeat(18),
         }] : [],
       })),
       recommendations: [], source: "llm",
@@ -1204,28 +1213,37 @@ await context.route("**/*", (route) => {
   await expect(thread.getByText("3 more decisions waiting", { exact: true })).toBeVisible();
   await expect.poll(distance).toBeGreaterThan(100);
   await expect(streamComposer).toBeFocused();
-  await streamPage.getByRole("button", { name: "Cited paper: Long abstract citation fixture" }).hover();
-  const citationPopup = streamPage.locator(".citation-tooltip:visible");
-  await expect(citationPopup).toBeVisible();
-  const citationBounds = await citationPopup.boundingBox();
-  const citationFits = await citationPopup.evaluate((el) => {
-    const rect = el.getBoundingClientRect();
-    return rect.top >= 0 && rect.bottom <= innerHeight && rect.height <= 320;
-  });
-  check(Boolean(citationBounds) && citationFits, "chat: long abstracts stay in a compact citation popover within the viewport");
-  check(await citationPopup.locator(".line-clamp-4").evaluate((el) => getComputedStyle(el).webkitLineClamp) === "4", "chat: citation popovers preview long paper text without dumping the abstract");
-  if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, "citation-popover-390.png") });
-  await streamPage.mouse.move(0, 0);
-  await expect(citationPopup).toBeHidden();
-  if (values.screenshots) {
-    for (const width of [390, 1280]) {
-      await streamPage.setViewportSize({ width, height: 800 });
-      await settleVisual(streamPage);
-      if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, `new-reply-resize-${width}.png`) });
-      await expect(thread.getByText(followUp, { exact: true })).toBeInViewport();
+  const firstCard = proposals.first();
+  for (const width of [390, 1280]) {
+    await streamPage.setViewportSize({ width, height: 800 });
+    await settleVisual(streamPage);
+    if (values.screenshots) {
+      await streamPage.screenshot({ path: join(values.screenshots, `new-reply-resize-${width}.png`) });
+    }
+    await expect(thread.getByText(followUp, { exact: true })).toBeInViewport();
+    await expect(freshReply).toBeInViewport();
+    check(true, `chat: a new reply remains at its start after resizing to ${width}px`);
+    if (values.screenshots) {
       await streamPage.screenshot({ path: join(values.screenshots, `new-reply-start-${width}.png`) });
     }
   }
+  const sources = firstCard.getByText("Sources (1)", { exact: true });
+  const paper = firstCard.getByRole("link", { name: "Long abstract citation fixture" });
+  await streamPage.setViewportSize({ width: 390, height: 800 });
+  await settleVisual(streamPage);
+  await sources.hover();
+  await expect(paper).toBeHidden();
+  await sources.click();
+  await expect(paper).toHaveAttribute("href", "https://doi.org/10.1234/long-abstract");
+  const paperDetails = firstCard.getByText("Paper details", { exact: true });
+  await paperDetails.focus();
+  await paperDetails.press("Enter");
+  await expect(firstCard.getByText(/^A deliberately long synthetic abstract/)).toBeVisible();
+  check(await thread.evaluate((el) => el.scrollWidth === el.clientWidth), "chat: a long citation opens inline without horizontal overflow");
+  if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, "citation-inline-390.png") });
+  await paperDetails.press("Enter");
+  await sources.click();
+  await expect(paper).toBeHidden();
   await thread.getByRole("button", { name: "Accept both", exact: true }).click();
   await expect(thread.locator('[data-move-id="fixture-proposal-2"]')).toBeFocused();
   await expect(proposals).toHaveCount(2);

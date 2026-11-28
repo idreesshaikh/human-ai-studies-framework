@@ -19,8 +19,8 @@ still work.
    you, and asks one question at a time about a choice that is yours to make,
    such as who you can recruit or how long a session can run. The question appears
    as a card in the thread. When it has natural answers, they appear as buttons:
-   choose one to send it, or type your own. A question that is still unanswered is
-   asked again; the assistant never decides it for you.
+   choose one to send it, or type your own. You can also change the subject or
+   ask to revisit an earlier choice.
 3. **Review the cards** it proposes once you have settled those choices, or say
    "draft it" to let the assistant fill in the rest.
 4. **Keep talking** until the draft covers the study, then
@@ -28,14 +28,9 @@ still work.
 
 ## Proposal cards
 
-Each card changes one part of the study plan:
-
-- design and conditions
-- participants
-- task and session length
-- outcome measures
-- research questions
-- title
+A full draft has two cards. **Study design** covers the title, research
+question, conditions, design and outcomes. **Study setup** covers the
+participants, task and session length. A revision shows the fields to review.
 
 A card lists the proposed value of each field it changes and, under **Now**, the
 accepted value it would replace, so you can see exactly what accepting it changes.
@@ -49,9 +44,8 @@ focused card, and these rules apply:
 - **Up to two decisions appear under the latest reply.** As you accept or
   reject them, the next decisions appear. When both visible cards reflect
   details you supplied, **Accept both** records those two together.
-- **Values the assistant chose itself are marked** on the card under **Chosen by
-  the assistant**, with its reason, so you can see which choices were not yours
-  before you accept them. Each of those cards waits for its own decision.
+- Open **Assistant suggestions** to see which values the assistant chose and
+  why. Each card containing suggestions needs its own decision.
 
 Open **Assistant style** beside the message box and choose **Answers only**
 when you want advice without cards.
@@ -67,9 +61,9 @@ local results. The search sends up to eight keywords taken from your messages,
 not the messages themselves. Set `MIDDLEWARE_LIVE_SEARCH=0` to turn it off; see
 [Configuration](../reference/configuration.md#server-settings).
 
-A card cites a paper only when that paper was retrieved for the same turn, so
-every citation can be found in the panel. A card with no citation has no paper
-behind it; judge it on its reasoning. Add a paper to your study from the panel, or
+Open **Sources** on a card to read the papers it cites. **Paper details**
+shows the available summary and publication identifier inside the conversation.
+Add a paper to your study from the panel, or
 from the [Literature tab](library.md).
 
 ## Nothing is applied until you apply it

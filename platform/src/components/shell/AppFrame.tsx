@@ -119,11 +119,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden">
       <a href="#workspace-content" className="sr-only rounded-control bg-surface p-3 type-control text-accent focus:not-sr-only focus:fixed focus:z-50">
         Skip to main content
       </a>
-      <header className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2 sm:gap-3 sm:px-4">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-3 py-2 sm:gap-3 sm:px-4">
         {!signedOut && (
           <Dialog open={navOpen} onOpenChange={setNavOpen}>
             <DialogTrigger className="header-control lg:hidden" aria-label="Toggle navigation" aria-expanded={navOpen}>
@@ -228,7 +228,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           </button>
           </div>
         </nav>
-        <main id="workspace-content" tabIndex={-1} className={cn("min-h-0 flex-1", studyId ? "overflow-hidden" : "overflow-auto")}>
+        <main id="workspace-content" tabIndex={-1} className={cn("min-h-0 min-w-0 flex-1", studyId ? "overflow-hidden" : "overflow-auto")}>
           {children}
         </main>
       </div>

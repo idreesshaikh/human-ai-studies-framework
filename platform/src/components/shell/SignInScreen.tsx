@@ -33,7 +33,7 @@ export function SignInScreen() {
      * it hung in open space a third of the way across the screen instead of
      * sitting in the corner it was written for. */
     <main
-      className="relative flex min-h-screen flex-col justify-center p-6"
+      className="relative h-dvh overflow-y-auto"
     >
       <div className="absolute right-4 top-4 flex items-center gap-1">
         <Button
@@ -46,7 +46,7 @@ export function SignInScreen() {
         </Button>
       </div>
 
-      <div className="mx-auto flex w-full max-w-narrow flex-col">
+      <div className="mx-auto flex min-h-full w-full max-w-narrow flex-col justify-center px-6 pb-6 pt-16">
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
           <PhoenixMark size={36} />
           <span className="type-section text-text">StudyLoop</span>

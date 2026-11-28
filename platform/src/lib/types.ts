@@ -9,7 +9,7 @@ export interface Grounding {
   title: string;
   year?: number;
   venue?: string;
-  why: string; // "why this source"  -  shown on hover (GroundingChip)
+  why: string; // Paper summary supplied with this citation
   evidence?: import("./evidenceApi").EvidenceSnapshot;
 }
 
@@ -161,7 +161,15 @@ export interface FieldPatch {
 }
 
 /** The parts of a study plan a ``set-plan`` card can change. */
-export type PlanPart = "questions" | "design" | "participants" | "task" | "measures" | "title";
+export type PlanPart =
+  | "study-design"
+  | "study-setup"
+  | "questions"
+  | "design"
+  | "participants"
+  | "task"
+  | "measures"
+  | "title";
 
 /** A ``set-plan`` card's patch: the plan values it sets, and the decided
  * values they replace (server: study_plan._cards). */

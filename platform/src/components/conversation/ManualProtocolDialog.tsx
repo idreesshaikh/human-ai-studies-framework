@@ -90,34 +90,29 @@ function estimateRecordedTaskMinutes(
   tasks: TaskDraft[],
   conditions: string[],
   design: Design,
-): number {
-  const names = conditions.filter(Boolean);
+  previousConditions: string[],
+): number | null {
+  const names = conditions.map((name) => name.trim()).filter(Boolean);
   if (!names.length || !tasks.length) return 0;
   const minutes = (task: TaskDraft) => {
     const value = Number(task.minutes);
     return Number.isInteger(value) && value > 0 ? value : 0;
   };
-  const assigned = (condition: string) => {
-    const eligible = tasks.filter((task) => !task.conditions?.length || task.conditions.includes(condition));
-    return eligible.length ? eligible : tasks;
-  };
+  const removed = previousConditions.filter((name) => !names.includes(name));
+  const added = names.filter((name) => !previousConditions.includes(name));
+  const eligible = names.map((name) => {
+    const saved = removed[added.indexOf(name)] ?? name;
+    return tasks.filter((task) => !task.conditions?.length || task.conditions.includes(saved));
+  });
+  if (eligible.some((options) => !options.length)) return null;
+  if (design === "between-subjects") {
+    return Math.max(...eligible.map((options) => options.reduce((sum, task) => sum + minutes(task), 0)));
+  }
   let maximum = 0;
-  // The assignment pattern repeats within this small window for the supported
-  // two-condition designs. Use it directly so repeated tasks count twice.
-  for (let participant = 0; participant < Math.max(24, tasks.length * names.length * 2); participant++) {
-    let total = 0;
-    if (design === "within-subjects") {
-      const orderedConditions = participant % names.length
-        ? [...names.slice(participant % names.length), ...names.slice(0, participant % names.length)]
-        : names;
-      orderedConditions.forEach((condition) => {
-        const options = assigned(condition);
-        total += minutes(options[(participant + names.indexOf(condition)) % options.length]);
-      });
-    } else {
-      const condition = names[participant % names.length];
-      total = assigned(condition).reduce((sum, task) => sum + minutes(task), 0);
-    }
+  const cycle = eligible.reduce((product, options) => product * options.length, 1);
+  for (let participant = 0; participant < cycle; participant++) {
+    const total = eligible.reduce((sum, options, conditionIndex) =>
+      sum + minutes(options[(participant + conditionIndex) % options.length]), 0);
     maximum = Math.max(maximum, total);
   }
   return maximum;
@@ -143,12 +138,10 @@ function fromProtocol(
     participantDescription: asText(participants.description),
     plannedParticipants: asText(participants.planned),
     sessionMinutes: asText(session.durationMinutes),
-    measures: [
-      ...new Set([
-        ...asList(protocol.measures).map(measureText).filter(Boolean),
-        ...acceptedMeasures,
-      ]),
-    ],
+    // A compiled protocol already reflects later replacements and removals.
+    measures: Array.isArray(protocol.measures)
+      ? [...new Set(protocol.measures.map(measureText).filter(Boolean))]
+      : acceptedMeasures,
   };
 }
 
@@ -240,7 +233,9 @@ export function ManualProtocolDialog({
   ];
   const selectedCount = allMeasures().length;
   const minParticipants = form.design === "between-subjects" ? 6 : 4;
-  const expectedTaskMinutes = estimateRecordedTaskMinutes(tasks, form.conditions, form.design);
+  const expectedTaskMinutes = estimateRecordedTaskMinutes(
+    tasks, form.conditions, form.design, asList(protocol?.conditions).map(asText),
+  );
   const sessionMinutes = Number(form.sessionMinutes);
 
   const toggleMeasure = (measure: string) =>
@@ -283,7 +278,9 @@ export function ManualProtocolDialog({
         found.push({ id: `manual-task-minutes-${index}`, label: `${taskLabel} time`, message: "Enter a whole number from 1 to 180 minutes." });
       }
     });
-    if (Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes) {
+    if (expectedTaskMinutes === null) {
+      found.push({ id: "manual-task-minutes-summary", label: "Task assignments", message: "Add a task available to both conditions." });
+    } else if (Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes) {
       found.push({
         id: "manual-task-minutes-summary",
         label: "Task time",
@@ -534,12 +531,14 @@ export function ManualProtocolDialog({
                   <Plus aria-hidden /> Add task
                 </Button>
               )}
-              <p className="type-caption text-text-muted" aria-live="polite">
+              {expectedTaskMinutes === null ? (
+                <Notice id="manual-task-minutes-summary" kind="problem" tabIndex={-1}>One condition has no eligible task. Add a task available to both conditions.</Notice>
+              ) : <p className="type-caption text-text-muted" aria-live="polite">
                 {expectedTaskMinutes === 0
                   ? "No task times entered."
-                  : `Recorded task time: ${expectedTaskMinutes} of ${form.sessionMinutes || "—"} minutes per participant.`}
-              </p>
-              {Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes && (
+                  : `Longest assigned task schedule: ${expectedTaskMinutes} of ${form.sessionMinutes || "—"} minutes.`}
+              </p>}
+              {expectedTaskMinutes !== null && Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes && (
                 <Notice id="manual-task-minutes-summary" kind="problem" tabIndex={-1}>
                   The assigned tasks total {expectedTaskMinutes} minutes, longer than this session. Shorten a task or increase the session length.
                 </Notice>
@@ -560,7 +559,7 @@ export function ManualProtocolDialog({
               <legend className="flex w-full items-baseline justify-between gap-2">
                 <h3 className="type-subhead text-text">Outcomes</h3>
                 <span className="type-caption text-text-muted" aria-live="polite">
-                  {selectedCount} of {MAX_OUTCOMES} selected
+                  {selectedCount} selected (maximum {MAX_OUTCOMES})
                 </span>
               </legend>
               {errorFor("manual-outcomes") && (
@@ -573,14 +572,15 @@ export function ManualProtocolDialog({
                 {measureOptions.map((measure) => {
                   const choice = choiceFor(measure);
                   const compatible = Boolean(choice?.recipeByDesign[form.design]);
+                  const checked = form.measures.includes(measure);
                   return (
                   <Checkbox
                     key={measure}
                     bordered
                     label={MEASURE_LABELS[measure] ?? measure}
                     description={choice && !compatible ? "No supported analysis for this design yet." : undefined}
-                    disabled={saving || (Boolean(choice) && !compatible && !form.measures.includes(measure))}
-                    checked={form.measures.includes(measure)}
+                    disabled={saving || (!checked && (selectedCount >= MAX_OUTCOMES || (Boolean(choice) && !compatible)))}
+                    checked={checked}
                     onChange={() => toggleMeasure(measure)}
                   />
                 ); })}

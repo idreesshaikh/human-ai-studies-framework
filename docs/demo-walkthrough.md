@@ -41,7 +41,7 @@ Example inputs for manual entry:
 - Tasks: add two entries, one for each matched bug in the same Java service.
   Each developer fixes one bug per condition using the supplied test suite.
 - Session: 45 minutes, with counterbalanced condition order.
-- Outcomes: **Time to first passing test** and **Workload (raw TLX)** from the measure catalog.
+- Outcomes: **Time to first passing test** and **Workload (6-item raw TLX)** from the measure catalog.
 
 The count and duration are illustrative assumptions, not a justified sample
 or observed Copilot effect. A paired comparison does not model every period
