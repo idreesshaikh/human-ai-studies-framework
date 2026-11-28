@@ -132,6 +132,7 @@
     },
     "aliases": [
       "raw NASA-TLX",
+      "raw TLX",
       "overall workload"
     ]
   },
@@ -831,10 +832,10 @@
       "between-subjects": "typed-measures"
     },
     "aliases": [
-      "raw TLX",
-      "raw NASA-TLX",
-      "NASA-TLX",
-      "overall workload"
+      "adapted TLX",
+      "adapted raw TLX",
+      "adapted raw NASA-TLX",
+      "five-item TLX"
     ]
   },
   {

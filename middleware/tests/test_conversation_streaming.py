@@ -85,6 +85,44 @@ def test_extractor_yields_prose_not_json():
     assert streamed == "Hello there"
 
 
+def test_streaming_holds_and_removes_a_question_repeated_from_the_conversation():
+    from middleware import study_plan
+
+    ask = "Who can you recruit?"
+    reply = {
+        "reply": f"Thanks for clarifying. {ask}",
+        "questions": [{"ask": ask, "options": []}],
+        "changes": {},
+    }
+    model = _StubClient(json.dumps(reply))
+    turns = [
+        {"role": "researcher", "text": MESSAGE, "source": ""},
+        {
+            "role": "platform",
+            "text": "A crossover fits.",
+            "questions": [{"ask": ask, "options": []}],
+        },
+    ]
+    stream = study_plan.converse_streaming(
+        model,
+        "24 final-year CS students.",
+        "s",
+        state=study_plan.PlanState(accepted=study_plan.plan_of(None)),
+        turns=turns,
+    )
+    fragments = []
+    while True:
+        try:
+            fragments.append(next(stream))
+        except StopIteration as finished:
+            turn = finished.value
+            break
+    streamed = "".join(fragments)
+    assert ask not in streamed
+    assert streamed.strip() == "Thanks for clarifying."
+    assert turn["text"] == "Thanks for clarifying."
+
+
 def test_extractor_decodes_escapes_and_stops_at_the_close():
     extractor = ReplyExtractor()
     body = json.dumps({"reply": 'a "quoted" line\nnext', "changes": {"title": "x"}})

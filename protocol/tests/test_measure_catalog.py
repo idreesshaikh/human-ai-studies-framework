@@ -124,6 +124,8 @@ def test_suggestions_match_aliases_and_abstain_for_unknown_constructs():
 
     assert top("conscientiousness") == "S13"
     assert top("reported AI use") == "S32"
+    assert top("raw TLX") == "S8"
+    assert top("adapted raw TLX") == "S39"
     assert suggest_measures("trust in AI", "within-subjects")["abstain"] is True
     assert (
         suggest_measures("productivity perception", "between-subjects")["suggestions"]

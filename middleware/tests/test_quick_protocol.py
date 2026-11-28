@@ -68,6 +68,8 @@ def test_checklist_creates_a_compiler_verified_draft(client_no_protocol: TestCli
     )
     assert result["protocol"]["measures"] == BODY["measures"]
     assert result["protocol"]["tasks"][0]["description"] == BODY["taskDescription"]
+    assert "minutes" not in result["protocol"]["tasks"][0]
+    assert result["protocol"]["session"]["durationMinutes"] == BODY["sessionMinutes"]
 
     conversation = client_no_protocol.get("/studies/pilot/conversation").json()
     assert conversation["turns"][-1]["source"] == "scripted"
@@ -133,6 +135,25 @@ def test_additional_task_time_must_fit_session(client_no_protocol):
     assert response.status_code == 422
 
 
+def test_renaming_a_condition_preserves_task_eligibility(client_no_protocol):
+    url = "/studies/pilot/quick-protocol"
+    created = client_no_protocol.post(url, json=BODY)
+    assert created.status_code == 200, created.text
+    task = created.json()["protocol"]["tasks"][0]
+    response = client_no_protocol.post(
+        url,
+        json={
+            **BODY,
+            "conditions": ["Without assistance", "AI-assisted"],
+            "taskEdits": [{"id": task["id"], "description": task["description"]}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    saved = response.json()["protocol"]["tasks"][0]
+    assert set(saved["conditions"]) == {"AI-assisted", "Without assistance"}
+    assert "minutes" not in saved
+
+
 def test_manual_task_list_can_reorder_and_remove_tasks(client_no_protocol):
     created = client_no_protocol.post(
         "/studies/pilot/quick-protocol",
@@ -194,7 +215,7 @@ def test_manual_task_list_can_reorder_and_remove_tasks(client_no_protocol):
     assert any(
         turn["text"].startswith("Updated the manual protocol:") for turn in turns
     )
-    assert any(turn["text"].startswith("The manual draft is updated") for turn in turns)
+    assert any(turn["text"] == "Your draft is ready to review." for turn in turns)
 
 
 def test_manual_task_times_account_for_tasks_per_participant(client_no_protocol):
