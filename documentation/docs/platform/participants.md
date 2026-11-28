@@ -33,7 +33,9 @@ them theirs.
   and the order rotates across participants.
 - **Within subjects, not counterbalanced:** every participant meets the
   conditions in the same order.
-- **Between subjects:** each participant gets one condition, assigned in turn.
+- **Between subjects.** Each new link gets one condition drawn at random.
+  The link keeps that assignment across sessions. The researcher can see the
+  condition in the roster.
 
 ## The roster
 

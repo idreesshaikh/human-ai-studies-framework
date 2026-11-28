@@ -378,7 +378,16 @@ def session_manifest(
     raw_number = "".join(c for c in participant_id if c.isdigit())
     if raw_number:
         participant_index = max(0, int(raw_number) - 1)
-    blocks = assign(protocol, participant_index)
+    between_condition = (
+        condition
+        if protocol.get("participants", {}).get("design") == "between-subjects"
+        else None
+    )
+    blocks = assign(
+        protocol,
+        participant_index,
+        between_condition=between_condition,
+    )
     chosen = None
     if task_id:
         chosen = next(

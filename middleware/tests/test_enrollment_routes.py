@@ -41,6 +41,132 @@ def test_mint_batch_assigns_counterbalanced_conditions(client_designed: TestClie
     assert [t["participantId"] for t in toks] == ["P01", "P02", "P03", "P04"]
 
 
+def _install_parallel_protocol(
+    client: TestClient, *, tasks: list | None = None
+) -> dict:
+    """Use a valid between-subject protocol in the existing synthetic study."""
+    import yaml
+    from middleware.db import ProtocolDraftRow, make_session_factory
+
+    from middleware import template_registry
+
+    protocol = template_registry.instantiate_template("two-group-rct-v1", {})[
+        "protocol"
+    ]
+    protocol["study"]["id"] = "pilot"
+    if tasks is not None:
+        protocol["tasks"] = tasks
+    factory = make_session_factory(client.db_path)
+    with factory() as session:
+        draft = session.get(ProtocolDraftRow, "pilot")
+        assert draft is not None
+        draft.yaml = yaml.safe_dump(protocol, sort_keys=False)
+        session.commit()
+    return protocol
+
+
+def test_parallel_links_persist_randomized_arms_through_redemption(
+    client_designed: TestClient, monkeypatch
+):
+    from middleware.routes import participants
+
+    _install_parallel_protocol(client_designed)
+
+    # Reverse the deterministic preview order to prove these arms are drawn at
+    # mint time, then retained by the token through redemption.
+    draws = iter(["treatment", "control"])
+
+    def draw(conditions):
+        selected = next(draws)
+        assert selected in conditions
+        return selected
+
+    monkeypatch.setattr(participants.secrets, "choice", draw)
+    minted = client_designed.post(
+        "/studies/pilot/enrollment/tokens",
+        json={"count": 2, "grain": "participant"},
+    )
+    assert minted.status_code == 200, minted.text
+    links = minted.json()
+    assert [link["condition"] for link in links] == ["treatment", "control"]
+
+    # A later random draw must have no effect on links that already exist.
+    monkeypatch.setattr(participants.secrets, "choice", lambda conditions: "control")
+    for link in links:
+        raw = link["connectionString"].split("#", 1)[1]
+        redeemed = client_designed.post("/pair/redeem", json={"token": raw})
+        assert redeemed.status_code == 200, redeemed.text
+        body = redeemed.json()
+        expected = link["condition"]
+        assert body["condition"] == expected
+        assert body["captureConfig"]["block"]["condition"] == expected
+        assert body["captureConfig"]["sessionManifest"]["condition"] == expected
+
+    roster = client_designed.get("/studies/pilot/enrollment/tokens").json()
+    assert {row["participantId"]: row["condition"] for row in roster} == {
+        "P01": "treatment",
+        "P02": "control",
+    }
+
+
+def test_legacy_parallel_link_keeps_its_stored_condition_on_redemption(
+    client_designed: TestClient,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from middleware.db import EnrollmentToken, make_session_factory
+
+    _install_parallel_protocol(client_designed)
+    # Model a historical row minted by the previous round-robin implementation:
+    # condition was stored on the link, but there is no protocol snapshot.
+    token = "legacy-parallel-link-token"
+    factory = make_session_factory(client_designed.db_path)
+    with factory() as session:
+        session.add(
+            EnrollmentToken(
+                id="legacy-link",
+                study_id="pilot",
+                participant_id="P01",
+                participant_index=0,
+                condition="treatment",
+                grain="participant",
+                token=token,
+                expires_at=(datetime.now(UTC) + timedelta(days=1)).isoformat(),
+                created_at=datetime.now(UTC).isoformat(),
+            )
+        )
+        session.commit()
+
+    redeemed = client_designed.post("/pair/redeem", json={"token": token})
+    assert redeemed.status_code == 200, redeemed.text
+    body = redeemed.json()
+    assert body["condition"] == "treatment"
+    assert body["captureConfig"]["block"]["condition"] == "treatment"
+    assert body["captureConfig"]["sessionManifest"]["condition"] == "treatment"
+
+
+def test_mint_refuses_a_parallel_protocol_with_an_unassignable_condition(
+    client_designed: TestClient,
+):
+    _install_parallel_protocol(
+        client_designed,
+        tasks=[
+            {
+                "id": "control-task",
+                "title": "Control task",
+                "conditions": ["control"],
+            }
+        ],
+    )
+    response = client_designed.post(
+        "/studies/pilot/enrollment/tokens",
+        json={"count": 1, "grain": "participant"},
+    )
+    assert response.status_code == 409
+    assert "every condition" in response.json()["detail"]
+    assert client_designed.get("/studies/pilot/enrollment/tokens").json() == []
+
+
 def test_list_then_revoke(client_designed: TestClient):
     client_designed.post(
         "/studies/pilot/enrollment/tokens", json={"count": 1, "grain": "session"}
