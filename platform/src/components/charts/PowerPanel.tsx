@@ -299,9 +299,11 @@ export function PowerPanel({
               Recorded design:{" "}
               <span className="text-text">{protocol.participants.design}</span>,{" "}
               {protocol.conditions.map(conditionLabel).join(" / ")}.{" "}
-              {protocol.participants.counterbalanced
-                ? "Counterbalanced order."
-                : "Fixed order."}{" "}
+              {protocol.participants.design === "between-subjects"
+                ? "One condition per participant."
+                : protocol.participants.counterbalanced
+                  ? "Counterbalanced order."
+                  : "Fixed order."}{" "}
               <Link className="text-accent underline" to="?tab=conversation">
                 Change the design in Setup
               </Link>

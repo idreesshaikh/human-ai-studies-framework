@@ -1633,6 +1633,10 @@ await context.route("**/*", (route) => {
   const betweenPage = await context.newPage();
   await betweenPage.goto(`${base}/p/implicit/studies/${between}?tab=planning`);
   await betweenPage.getByRole("heading", { name: "Plan participant recruitment" }).waitFor();
+  const parallelDesign = betweenPage.getByText(/Recorded design:.*between-subjects/);
+  await expect(parallelDesign).toContainText("One condition per participant.");
+  await expect(parallelDesign).not.toContainText("Fixed order.");
+  check(true, "parallel recruitment planning describes one condition per participant");
   const betweenDistribution = betweenPage.getByRole("combobox", { name: "Outcome distribution", exact: true });
   await betweenDistribution.click();
   const betweenLogNormal = betweenPage.getByRole("option", { name: "Log-normal (completion times)", exact: true });
