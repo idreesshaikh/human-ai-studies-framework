@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 
 from fastapi.testclient import TestClient
 from middleware.app import create_app
@@ -125,3 +127,37 @@ def test_a_study_keeps_the_name_it_was_given(client):
     )
     summary = client.get(f"/studies/{made}/summary", headers=bearer("alice")).json()
     assert summary["name"] == "ZZ Audit: Copilot (pilot)"
+
+
+def test_concurrent_study_names_with_the_same_slug_each_get_a_draft(client):
+    headers = bearer("alice")
+    slug = client.post("/projects", json={"name": "Lab"}, headers=headers).json()[
+        "slug"
+    ]
+    names = [
+        f"Python debugging with the same long starting phrase {i}" for i in range(6)
+    ]
+    start = Barrier(len(names))
+
+    def create(name):
+        start.wait(timeout=5)
+        response = client.post(
+            f"/projects/{slug}/studies",
+            json={"name": name, "protocol": MINIMAL_PROTOCOL},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        ids = list(pool.map(create, names))
+
+    assert len(set(ids)) == len(names)
+    for study_id, name in zip(ids, names, strict=True):
+        response = client.post(
+            f"/studies/{study_id}/conversation/compile", json={}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+        study = response.json()["protocol"]["study"]
+        assert study["id"] == study_id
+        assert study["title"] == name

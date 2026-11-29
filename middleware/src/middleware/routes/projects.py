@@ -14,6 +14,8 @@ from fastapi import (
 )
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select, union
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from middleware import (
@@ -260,13 +262,7 @@ def register(app: FastAPI, deps: ApiDeps):
         base = _slug_from_text(name, 40) if name else ""
         if len(name) > 120:
             raise HTTPException(400, "Study names must be 120 characters or fewer.")
-        if not base:
-            base = "study"
-        study_id = base
-        suffix = 1
-        while s.scalar(select(Study).where(Study.id == study_id)) is not None:
-            suffix += 1
-            study_id = f"{base}-{suffix}"
+        base = base or "study"
         seed = body.get("protocol")
         if seed is not None and (
             not isinstance(seed, dict)
@@ -279,32 +275,40 @@ def register(app: FastAPI, deps: ApiDeps):
                 "protocol must be a compiled protocol: an object with "
                 "study and researchQuestions",
             )
-        study = Study(
-            id=study_id,
-            project_id=proj.id,
-            protocol_version="",
-            data_path="",
-            name=name or None,
-        )
-        s.add(study)
         if seed is not None:
-            # A template carries an archetype's example id/title so it can be
-            # instantiated on its own. Once it becomes this study's draft those
-            # values must belong to the study the researcher just named. Leaving
-            # them untouched made a study called “Junior vs senior” calculate
-            # against a generic template identity and exposed its defaults as
-            # though they were this study's plan.
             seed = copy.deepcopy(seed)
-            seed.setdefault("study", {})["id"] = study_id
             seed["study"]["title"] = name
-            # The template becomes the draft's starting point, not the study's
-            # protocol: the researcher reviews and applies it in Setup, which
-            # records the approval, before it can plan, recruit or collect.
-            study.seed_protocol = yaml.safe_dump(
-                seed, sort_keys=False, default_flow_style=False
+
+        insert = (
+            postgres_insert
+            if s.get_bind().dialect.name == "postgresql"
+            else sqlite_insert
+        )
+        study_id = base
+        suffix = 1
+        while True:
+            seed_yaml = None
+            if seed is not None:
+                # The starting draft must carry the ID that was actually reserved.
+                seed["study"]["id"] = study_id
+                seed_yaml = yaml.safe_dump(seed, sort_keys=False)
+            # Reserve the ID with the insert. A separate availability lookup
+            # lets concurrent requests choose the same ID before either writes.
+            created = s.scalar(
+                insert(Study)
+                .values(
+                    id=study_id,
+                    project_id=proj.id,
+                    name=name or None,
+                    seed_protocol=seed_yaml,
+                )
+                .on_conflict_do_nothing(index_elements=[Study.id])
+                .returning(Study.id)
             )
-        s.flush()
-        return {"id": study_id}
+            if created is not None:
+                return {"id": created}
+            suffix += 1
+            study_id = f"{base}-{suffix}"
 
     # The corpus study is never a target (it isn't a project study).
     _STUDY_SCOPED = (

@@ -253,6 +253,12 @@ def test_a_promised_draft_without_changes_is_retried_as_cards():
     assert turn["moves"]
 
 
+def test_cards_without_model_prose_invite_the_researcher_to_review():
+    turn = _turn({"reply": "", "changes": PLAN})
+    assert len(turn["moves"]) == 2
+    assert turn["text"] == "Review the proposed changes below."
+
+
 def test_a_plan_restated_in_prose_is_retried_as_cards():
     plan_prose = (
         "Title: Copilot and bug fixing\n\n"

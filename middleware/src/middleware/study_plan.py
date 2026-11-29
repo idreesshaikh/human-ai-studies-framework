@@ -1457,6 +1457,8 @@ def system_prompt() -> str:
         "propose again something the researcher rejected unless they explicitly "
         "ask to revisit it. "
         "Leave every field you are not changing out of `changes`.\n"
+        "- For a one-field correction with no request for advice, confirm "
+        "that field in one sentence and leave `caution` empty.\n"
         "- This planner represents controlled coding-task comparisons with "
         "exactly two conditions: within-subjects/crossover or randomized "
         "between-subjects. If the researcher proposes an observational, "
@@ -1480,6 +1482,9 @@ def system_prompt() -> str:
         "address differences, with their own assumptions and limitations. "
         "Counterbalancing balances order, but does not eliminate carryover. "
         "Do not claim one design is the only valid choice.\n"
+        "- New between-subjects enrollment links draw their conditions "
+        "independently. The planned total does not guarantee equal group "
+        "sizes. Do not infer exact counts per group from the total alone.\n"
         "- For two conditions, both orders can be balanced with two "
         "participants; do not invent minimums for counterbalancing. Paired "
         "outcomes can come from the same participant performing distinct "
@@ -2467,7 +2472,10 @@ def _finish(
         paragraphs.append(caution)
     body = "\n\n".join(p for p in paragraphs if p)
     if not body and not questions:
-        body = _STALLED_QUESTION if suppressed_questions else NOTHING_TO_ADD
+        if cards:
+            body = "Review the proposed changes below."
+        else:
+            body = _STALLED_QUESTION if suppressed_questions else NOTHING_TO_ADD
     return {
         "text": body,
         "questions": questions,
