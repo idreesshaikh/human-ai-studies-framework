@@ -125,7 +125,14 @@ const auditPage = async (page, label) => {
         el.scrollTop = before;
         return reachable;
       });
-      return { overflow: document.documentElement.scrollWidth > innerWidth + 1, scrollChecks };
+      const root = document.documentElement;
+      const body = document.body;
+      return {
+        overflow: root.scrollWidth > innerWidth + 1,
+        verticalOverflow: Math.max(root.scrollHeight, body.scrollHeight) > innerHeight + 1,
+        rootOverscrollContained: getComputedStyle(root).overscrollBehaviorY === "none",
+        scrollChecks,
+      };
     });
     const where = `${label}, ${theme}, ${width}px`;
     check(result.violations.length === 0, `${where}: WCAG 2.2 AA (${result.passes.length} rules passed; ${result.violations.length} violations)`);
@@ -133,7 +140,9 @@ const auditPage = async (page, label) => {
       console.error(`${where}: ${violation.id}: ${violation.help}`);
       for (const node of violation.nodes) console.error(`  ${node.target.join(" ")}: ${node.failureSummary}`);
     }
-    check(!geometry.overflow, `${where}: no page overflow`);
+    check(!geometry.overflow, `${where}: no horizontal page overflow`);
+    check(!geometry.verticalOverflow, `${where}: the window has no vertical scroll`);
+    check(geometry.rootOverscrollContained, `${where}: the document contains vertical overscroll`);
     check(geometry.scrollChecks.every(Boolean), `${where}: scroll regions reach their content (${geometry.scrollChecks.length})`);
     auditResults.push({ label, theme, width, passedRules: result.passes.length, violations: result.violations.map((item) => ({ id: item.id, impact: item.impact, targets: item.nodes.map((node) => node.target) })), ...geometry });
   }
@@ -521,6 +530,35 @@ await context.route("**/*", (route) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({ path: join(values.screenshots, `${path.replaceAll("/", "-")}-mobile.png`), fullPage: true });
     }
+    await page.close();
+  }
+  {
+    const page = await context.newPage();
+    await page.route(`${base}/studies`, (route) => route.fulfill({
+      json: Array.from({ length: 1080 }, (_, index) => {
+        const number = String(index + 1).padStart(4, "0");
+        return { id: `study-${number}`, name: `Study ${number}`, projectSlug: "implicit", hasProtocol: false, role: "owner" };
+      }),
+    }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/home`);
+    const results = page.getByRole("list", { name: "Study results" });
+    const search = page.getByRole("searchbox", { name: "Search studies" });
+    await expect(results.getByRole("listitem")).toHaveCount(12);
+    await page.getByRole("button", { name: "Next studies page" }).click();
+    await expect(results.getByRole("link", { name: /^Study 0013/ })).toBeVisible();
+    await search.fill("study 1080");
+    await expect(results.getByRole("listitem")).toHaveCount(1);
+    await expect(results.getByRole("link", { name: /^Study 1080/ })).toBeVisible();
+    await search.fill("no match");
+    await expect(page.getByText("No matching studies.", { exact: true })).toBeVisible();
+    await search.fill("");
+    await expect(results.getByRole("link", { name: /^Study 0001/ })).toBeVisible();
+    if (values.screenshots) {
+      await settleVisual(page);
+      await page.screenshot({ path: join(values.screenshots, "study-list-1080-mobile.png") });
+    }
+    check(true, "a 1080-study workspace can page, search, and clear its filter");
     await page.close();
   }
   {
@@ -912,6 +950,7 @@ await context.route("**/*", (route) => {
     "manual-minutes": "45", "manual-task": "Fix the first failing test.",
   })) await taskPage.locator(`#${id}`).fill(text);
   await taskPage.getByRole("checkbox", { name: "Time to first passing test" }).check();
+  await expect(taskPage.getByRole("button", { name: "Remove task 1", exact: true })).toBeHidden();
   await taskPage.getByRole("button", { name: "Add task", exact: true }).click();
   await taskPage.locator("#manual-task-desc-1").fill("Fix the second failing test.");
   await taskPage.locator("#manual-task-minutes-0").fill("15");
@@ -919,6 +958,9 @@ await context.route("**/*", (route) => {
   await taskPage.getByRole("button", { name: "Add task", exact: true }).click();
   await taskPage.locator("#manual-task-desc-2").fill("Fix the third failing test.");
   await taskPage.locator("#manual-task-minutes-2").fill("10");
+  await expect(taskPage.locator("#manual-task-materials-2")).toBeHidden();
+  const thirdTask = taskPage.getByRole("group", { name: "Task 3", exact: true });
+  await thirdTask.getByText("Materials and version", { exact: true }).press("Enter");
   await taskPage.locator("#manual-task-materials-2").fill("fixtures/third-task");
   await taskPage.locator("#manual-task-version-2").fill("commit-a1b2c3");
   const taskSave = taskPage.waitForResponse((response) => response.url().endsWith(`/studies/${taskStudy}/quick-protocol`) && response.request().method() === "POST");
@@ -1187,7 +1229,7 @@ await context.route("**/*", (route) => {
         grounding: index === 0 ? [{
           ref: "doi:10.1234/long-abstract", confidence: 0.84,
           title: "Long abstract citation fixture", year: 2026, venue: "Synthetic study methods journal",
-          why: "A deliberately long synthetic abstract tests the citation popover: " + "This paper discusses the research context, study methods, participant population, task materials, measures, analysis plan, and limitations in detail. ".repeat(18),
+          why: "A deliberately long synthetic abstract tests the inline citation: " + "This paper discusses the research context, study methods, participant population, task materials, measures, analysis plan, and limitations in detail. ".repeat(18),
         }] : [],
       })),
       recommendations: [], source: "llm",
@@ -1204,28 +1246,37 @@ await context.route("**/*", (route) => {
   await expect(thread.getByText("3 more decisions waiting", { exact: true })).toBeVisible();
   await expect.poll(distance).toBeGreaterThan(100);
   await expect(streamComposer).toBeFocused();
-  await streamPage.getByRole("button", { name: "Cited paper: Long abstract citation fixture" }).hover();
-  const citationPopup = streamPage.locator(".citation-tooltip:visible");
-  await expect(citationPopup).toBeVisible();
-  const citationBounds = await citationPopup.boundingBox();
-  const citationFits = await citationPopup.evaluate((el) => {
-    const rect = el.getBoundingClientRect();
-    return rect.top >= 0 && rect.bottom <= innerHeight && rect.height <= 320;
-  });
-  check(Boolean(citationBounds) && citationFits, "chat: long abstracts stay in a compact citation popover within the viewport");
-  check(await citationPopup.locator(".line-clamp-4").evaluate((el) => getComputedStyle(el).webkitLineClamp) === "4", "chat: citation popovers preview long paper text without dumping the abstract");
-  if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, "citation-popover-390.png") });
-  await streamPage.mouse.move(0, 0);
-  await expect(citationPopup).toBeHidden();
-  if (values.screenshots) {
-    for (const width of [390, 1280]) {
-      await streamPage.setViewportSize({ width, height: 800 });
-      await settleVisual(streamPage);
-      if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, `new-reply-resize-${width}.png`) });
-      await expect(thread.getByText(followUp, { exact: true })).toBeInViewport();
+  const firstCard = proposals.first();
+  for (const width of [390, 1280]) {
+    await streamPage.setViewportSize({ width, height: 800 });
+    await settleVisual(streamPage);
+    if (values.screenshots) {
+      await streamPage.screenshot({ path: join(values.screenshots, `new-reply-resize-${width}.png`) });
+    }
+    await expect(thread.getByText(followUp, { exact: true })).toBeInViewport();
+    await expect(freshReply).toBeInViewport();
+    check(true, `chat: a new reply remains at its start after resizing to ${width}px`);
+    if (values.screenshots) {
       await streamPage.screenshot({ path: join(values.screenshots, `new-reply-start-${width}.png`) });
     }
   }
+  const sources = firstCard.getByText("Sources (1)", { exact: true });
+  const paper = firstCard.getByRole("link", { name: "Long abstract citation fixture" });
+  await streamPage.setViewportSize({ width: 390, height: 800 });
+  await settleVisual(streamPage);
+  await sources.hover();
+  await expect(paper).toBeHidden();
+  await sources.click();
+  await expect(paper).toHaveAttribute("href", "https://doi.org/10.1234/long-abstract");
+  const paperDetails = firstCard.getByText("Paper details", { exact: true });
+  await paperDetails.focus();
+  await paperDetails.press("Enter");
+  await expect(firstCard.getByText(/^A deliberately long synthetic abstract/)).toBeVisible();
+  check(await thread.evaluate((el) => el.scrollWidth === el.clientWidth), "chat: a long citation opens inline without horizontal overflow");
+  if (values.screenshots) await streamPage.screenshot({ path: join(values.screenshots, "citation-inline-390.png") });
+  await paperDetails.press("Enter");
+  await sources.click();
+  await expect(paper).toBeHidden();
   await thread.getByRole("button", { name: "Accept both", exact: true }).click();
   await expect(thread.locator('[data-move-id="fixture-proposal-2"]')).toBeFocused();
   await expect(proposals).toHaveCount(2);
@@ -1615,6 +1666,10 @@ await context.route("**/*", (route) => {
   const betweenPage = await context.newPage();
   await betweenPage.goto(`${base}/p/implicit/studies/${between}?tab=planning`);
   await betweenPage.getByRole("heading", { name: "Plan participant recruitment" }).waitFor();
+  const parallelDesign = betweenPage.getByText(/Recorded design:.*between-subjects/);
+  await expect(parallelDesign).toContainText("One condition per participant.");
+  await expect(parallelDesign).not.toContainText("Fixed order.");
+  check(true, "parallel recruitment planning describes one condition per participant");
   const betweenDistribution = betweenPage.getByRole("combobox", { name: "Outcome distribution", exact: true });
   await betweenDistribution.click();
   const betweenLogNormal = betweenPage.getByRole("option", { name: "Log-normal (completion times)", exact: true });

@@ -416,6 +416,7 @@ def register(app: FastAPI, deps: ApiDeps):
             for m in reply["moves"]
             if m["kind"] == study_plan.PLAN_KIND
         } | set(reply.get("withdrawn") or [])
+        parts = study_plan.related_parts(parts)
         superseded = []
         if parts:
             for row in s.scalars(
@@ -723,11 +724,7 @@ def register(app: FastAPI, deps: ApiDeps):
             seq=researcher.seq + 1,
             role="platform",
             author="Platform",
-            text=(
-                "The checklist is complete. I instantiated the matching study "
-                "template and ran the protocol compiler. Review the verified draft "
-                "before applying it."
-            ),
+            text="",  # Filled from the compilation result below.
             retrieved_refs=[],
             recommendations=[],
             created_at=deps.now(),
@@ -791,13 +788,9 @@ def register(app: FastAPI, deps: ApiDeps):
         )
         s.add(comp)
         platform.text = (
-            (
-                "The manual draft is updated and the compiler "
-                if revising_manual_entry
-                else "The checklist is complete and the compiler "
-            )
-            + ("verified the draft." if result.valid else "found issues to resolve.")
-            + " Review the result before applying it."
+            "Your draft is ready to review."
+            if result.valid and not result.unresolved
+            else "Your draft is saved. Review the remaining issues before applying it."
         )
         s.commit()
         return {

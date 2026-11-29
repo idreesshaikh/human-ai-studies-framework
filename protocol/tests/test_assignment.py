@@ -69,6 +69,38 @@ def test_between_subjects_participants_meet_exactly_one_condition():
     assert set(firsts.values()) == {2}, firsts
 
 
+def test_parallel_assignment_can_pin_a_persisted_randomized_condition():
+    protocol = _protocol(
+        participants={
+            "planned": 12,
+            "design": "between-subjects",
+            "counterbalanced": True,
+        }
+    )
+    for index in range(4):
+        blocks = assign(protocol, index, between_condition="unassisted")
+        assert blocks
+        assert {block.condition for block in blocks} == {"unassisted"}
+
+    # Existing preview/simulation callers keep their deterministic schedule.
+    assert assign(protocol, 0)[0].condition == "ai-assisted"
+    assert assign(protocol, 1)[0].condition == "unassisted"
+
+
+def test_pinned_assignment_rejects_unknown_or_within_subjects_condition():
+    between = _protocol(
+        participants={
+            "planned": 12,
+            "design": "between-subjects",
+            "counterbalanced": True,
+        }
+    )
+    with pytest.raises(ProtocolError, match="not declared"):
+        assign(between, 0, between_condition="control")
+    with pytest.raises(ProtocolError, match="within-subjects"):
+        assign(_protocol(), 0, between_condition="ai-assisted")
+
+
 def test_uncounterbalanced_gives_everyone_the_same_order():
     """
     Not a bug: a researcher who declares counterbalanced=false has chosen a fixed order,
@@ -117,6 +149,23 @@ def test_a_task_restricted_to_one_condition_is_never_assigned_elsewhere():
         for block in seq:
             if block.task_id == "pair":
                 assert block.condition == "ai-assisted"
+
+
+def test_a_condition_with_no_eligible_task_fails_instead_of_assigning_any_task():
+    protocol = _protocol(
+        participants={
+            "planned": 12,
+            "design": "between-subjects",
+            "counterbalanced": False,
+        },
+        tasks=[{"id": "control-only", "conditions": ["ai-assisted"]}],
+    )
+    with pytest.raises(ProtocolError, match="no task that can run"):
+        assign(protocol, 0, between_condition="unassisted")
+    assert any(
+        "No task is declared for condition 'unassisted'" in warning
+        for warning in assignment_warnings(protocol)
+    )
 
 
 def test_fewer_tasks_than_conditions_is_called_out():

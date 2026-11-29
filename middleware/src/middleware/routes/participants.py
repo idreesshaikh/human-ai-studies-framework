@@ -77,6 +77,8 @@ def register(app: FastAPI, deps: ApiDeps):
     ) -> list[dict]:
         from datetime import timedelta as td
 
+        from protocol.errors import ProtocolError
+
         _require_live_links(study_id, request)
         protocol = deps.resolve_study_protocol(s, study_id)
         if protocol is None:
@@ -90,6 +92,18 @@ def register(app: FastAPI, deps: ApiDeps):
             select(EnrollmentToken).where(EnrollmentToken.study_id == study_id)
         ).all()
         start = len(existing)
+        try:
+            if protocol.get("participants", {}).get("design") == "between-subjects":
+                for condition in conditions:
+                    assign(protocol, start, between_condition=condition)
+            else:
+                assign(protocol, start)
+        except ProtocolError as exc:
+            raise HTTPException(
+                409,
+                "The protocol cannot assign an eligible task to every condition: "
+                f"{exc}",
+            ) from exc
         base = str(request.base_url).rstrip("/")
         expires = (deps.clock() + td(days=30)).isoformat(timespec="milliseconds")
         out = []
@@ -101,8 +115,16 @@ def register(app: FastAPI, deps: ApiDeps):
             # between-subjects assignment applied regardless of what the protocol
             # declared  -  a within-subjects participant got one condition and never met
             # the other, so nobody was ever their own comparison.
-            blocks = assign(protocol, index)
-            condition = blocks[0].condition if blocks else conditions[0]
+            if protocol.get("participants", {}).get("design") == "between-subjects":
+                # Draw the parallel-study arm at link creation and persist it on
+                # EnrollmentToken.condition. Redemption and later sessions reuse
+                # this value, so opening links in another order cannot reshuffle arms.
+                condition = secrets.choice(conditions)
+            else:
+                # Crossover participants still receive the deterministic,
+                # counterbalanced block sequence used by previews and simulations.
+                blocks = assign(protocol, index)
+                condition = blocks[0].condition if blocks else conditions[0]
             token = secrets.token_urlsafe(32)
             row = EnrollmentToken(
                 id=secrets.token_hex(8),
@@ -425,7 +447,16 @@ def register(app: FastAPI, deps: ApiDeps):
         """Which task and condition this session runs, as ``(task, block)``."""
         from protocol.assignment import assign
 
-        blocks = assign(protocol, row.participant_index or 0)
+        between_condition = (
+            row.condition
+            if protocol.get("participants", {}).get("design") == "between-subjects"
+            else None
+        )
+        blocks = assign(
+            protocol,
+            row.participant_index or 0,
+            between_condition=between_condition,
+        )
         if not blocks:
             return None, None
 

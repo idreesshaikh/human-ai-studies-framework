@@ -159,6 +159,10 @@ body,
   height: 100%;
 }
 
+html {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -885,10 +889,6 @@ body {
     transform-origin: var(--transform-origin);
     transition:
       opacity var(--motion-fast) var(--ease-out);
-  }
-  .citation-tooltip {
-    max-height: min(20rem, var(--available-height, calc(100dvh - 1rem)));
-    overflow-wrap: anywhere;
   }
   :root[data-theme="dark"] .popup-panel {
     box-shadow:

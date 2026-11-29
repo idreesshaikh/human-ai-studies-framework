@@ -90,34 +90,29 @@ function estimateRecordedTaskMinutes(
   tasks: TaskDraft[],
   conditions: string[],
   design: Design,
-): number {
-  const names = conditions.filter(Boolean);
+  previousConditions: string[],
+): number | null {
+  const names = conditions.map((name) => name.trim()).filter(Boolean);
   if (!names.length || !tasks.length) return 0;
   const minutes = (task: TaskDraft) => {
     const value = Number(task.minutes);
     return Number.isInteger(value) && value > 0 ? value : 0;
   };
-  const assigned = (condition: string) => {
-    const eligible = tasks.filter((task) => !task.conditions?.length || task.conditions.includes(condition));
-    return eligible.length ? eligible : tasks;
-  };
+  const removed = previousConditions.filter((name) => !names.includes(name));
+  const added = names.filter((name) => !previousConditions.includes(name));
+  const eligible = names.map((name) => {
+    const saved = removed[added.indexOf(name)] ?? name;
+    return tasks.filter((task) => !task.conditions?.length || task.conditions.includes(saved));
+  });
+  if (eligible.some((options) => !options.length)) return null;
+  if (design === "between-subjects") {
+    return Math.max(...eligible.map((options) => options.reduce((sum, task) => sum + minutes(task), 0)));
+  }
   let maximum = 0;
-  // The assignment pattern repeats within this small window for the supported
-  // two-condition designs. Use it directly so repeated tasks count twice.
-  for (let participant = 0; participant < Math.max(24, tasks.length * names.length * 2); participant++) {
-    let total = 0;
-    if (design === "within-subjects") {
-      const orderedConditions = participant % names.length
-        ? [...names.slice(participant % names.length), ...names.slice(0, participant % names.length)]
-        : names;
-      orderedConditions.forEach((condition) => {
-        const options = assigned(condition);
-        total += minutes(options[(participant + names.indexOf(condition)) % options.length]);
-      });
-    } else {
-      const condition = names[participant % names.length];
-      total = assigned(condition).reduce((sum, task) => sum + minutes(task), 0);
-    }
+  const cycle = eligible.reduce((product, options) => product * options.length, 1);
+  for (let participant = 0; participant < cycle; participant++) {
+    const total = eligible.reduce((sum, options, conditionIndex) =>
+      sum + minutes(options[(participant + conditionIndex) % options.length]), 0);
     maximum = Math.max(maximum, total);
   }
   return maximum;
@@ -143,12 +138,10 @@ function fromProtocol(
     participantDescription: asText(participants.description),
     plannedParticipants: asText(participants.planned),
     sessionMinutes: asText(session.durationMinutes),
-    measures: [
-      ...new Set([
-        ...asList(protocol.measures).map(measureText).filter(Boolean),
-        ...acceptedMeasures,
-      ]),
-    ],
+    // A compiled protocol already reflects later replacements and removals.
+    measures: Array.isArray(protocol.measures)
+      ? [...new Set(protocol.measures.map(measureText).filter(Boolean))]
+      : acceptedMeasures,
   };
 }
 
@@ -240,7 +233,9 @@ export function ManualProtocolDialog({
   ];
   const selectedCount = allMeasures().length;
   const minParticipants = form.design === "between-subjects" ? 6 : 4;
-  const expectedTaskMinutes = estimateRecordedTaskMinutes(tasks, form.conditions, form.design);
+  const expectedTaskMinutes = estimateRecordedTaskMinutes(
+    tasks, form.conditions, form.design, asList(protocol?.conditions).map(asText),
+  );
   const sessionMinutes = Number(form.sessionMinutes);
 
   const toggleMeasure = (measure: string) =>
@@ -283,7 +278,9 @@ export function ManualProtocolDialog({
         found.push({ id: `manual-task-minutes-${index}`, label: `${taskLabel} time`, message: "Enter a whole number from 1 to 180 minutes." });
       }
     });
-    if (Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes) {
+    if (expectedTaskMinutes === null) {
+      found.push({ id: "manual-task-minutes-summary", label: "Task assignments", message: "Add a task available to both conditions." });
+    } else if (Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes) {
       found.push({
         id: "manual-task-minutes-summary",
         label: "Task time",
@@ -475,7 +472,7 @@ export function ManualProtocolDialog({
                     onChange={(e) => set({ participantDescription: e.target.value })}
                   />
                 </Field>
-                <Field id="manual-planned" label="Planned participants" required hint={`${minParticipants} to 1000${form.design === "between-subjects" ? "; at least 3 per condition" : ""}.`} error={errorFor("manual-planned")}>
+                <Field id="manual-planned" label="Planned participants" required hint={`${minParticipants} to 1000 total.`} error={errorFor("manual-planned")}>
                   <Input type="number" inputMode="numeric" min={minParticipants} max={1000} stepper quantity value={form.plannedParticipants} onChange={(e) => set({ plannedParticipants: e.target.value })} />
                 </Field>
                 <Field id="manual-minutes" label="Session length" required hint="Minutes, 15 to 180." error={errorFor("manual-minutes")}>
@@ -489,43 +486,45 @@ export function ManualProtocolDialog({
               <p className="max-w-reading type-note text-text-muted">
                 {form.design === "within-subjects"
                   ? "Participants do one task per condition. Tasks rotate across participants."
-                  : "Each participant completes the task list under their assigned condition."}
-                {" "}Expected times are optional; together they should fit the session.
+                  : "Participants complete the task list in their assigned condition."}
               </p>
               <div className="flex flex-col gap-4">
                 {tasks.map((task, index) => (
                   <fieldset key={task.key} className="flex min-w-0 flex-col gap-3 rounded-card border border-border p-3">
                     <legend className="px-1 type-label text-text">Task {index + 1}</legend>
-                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <div className={tasks.length > 1 ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]" : undefined}>
                       <Field id={`manual-task-title-${index}`} label="Task name (optional)" hint="Defaults to the first sentence of the task." error={errorFor(`manual-task-title-${index}`)}>
                         <Input maxLength={80} value={task.title} onChange={(e) => updateTask(index, { title: e.target.value })} />
                       </Field>
-                      <div className="flex items-end gap-1">
+                      {tasks.length > 1 && <div className="flex items-end gap-1">
                         <Button type="button" variant="outline" size="icon" aria-label={`Move task ${index + 1} up`} disabled={index === 0 || saving} onClick={() => moveTask(index, -1)}>
                           <ArrowUp aria-hidden />
                         </Button>
                         <Button type="button" variant="outline" size="icon" aria-label={`Move task ${index + 1} down`} disabled={index === tasks.length - 1 || saving} onClick={() => moveTask(index, 1)}>
                           <ArrowDown aria-hidden />
                         </Button>
-                        <Button type="button" variant="subtle" size="sm" aria-label={`Remove task ${index + 1}`} disabled={tasks.length === 1 || saving} onClick={() => setTasks((current) => current.filter((_, i) => i !== index))}>
+                        <Button type="button" variant="subtle" size="sm" aria-label={`Remove task ${index + 1}`} disabled={saving} onClick={() => setTasks((current) => current.filter((_, i) => i !== index))}>
                           <X aria-hidden /> Remove
                         </Button>
-                      </div>
+                      </div>}
                     </div>
                     <Field id={index === 0 ? "manual-task" : `manual-task-desc-${index}`} label="What participants do" required error={errorFor(index === 0 ? "manual-task" : `manual-task-desc-${index}`)}>
                       <Textarea autoGrow rows={2} maxLength={5000} value={task.description} onChange={(e) => updateTask(index, { description: e.target.value })} />
                     </Field>
-                    <Field id={`manual-task-minutes-${index}`} label="Expected task time" hint="Optional." error={errorFor(`manual-task-minutes-${index}`)}>
+                    <Field id={`manual-task-minutes-${index}`} label="Expected task time (optional)" error={errorFor(`manual-task-minutes-${index}`)}>
                       <Input type="number" inputMode="numeric" min={1} max={180} step={1} unit="min" value={task.minutes} onChange={(e) => updateTask(index, { minutes: e.target.value })} />
                     </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field id={`manual-task-materials-${index}`} label="Materials or code location" hint="Optional: repository, project path, or archive.">
-                        <Input maxLength={600} value={task.materials} onChange={(e) => updateTask(index, { materials: e.target.value })} />
-                      </Field>
-                      <Field id={`manual-task-version-${index}`} label="Task version or revision" hint="Optional: release, branch, or commit.">
-                        <Input maxLength={120} value={task.version} onChange={(e) => updateTask(index, { version: e.target.value })} />
-                      </Field>
-                    </div>
+                    <details className="border-t border-border pt-2">
+                      <summary className="cursor-pointer rounded-control py-2 type-control text-text">Materials and version</summary>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        <Field id={`manual-task-materials-${index}`} label="Materials or code location" hint="Repository, project path, or archive.">
+                          <Input maxLength={600} value={task.materials} onChange={(e) => updateTask(index, { materials: e.target.value })} />
+                        </Field>
+                        <Field id={`manual-task-version-${index}`} label="Task version or revision" hint="Release, branch, or commit.">
+                          <Input maxLength={120} value={task.version} onChange={(e) => updateTask(index, { version: e.target.value })} />
+                        </Field>
+                      </div>
+                    </details>
                   </fieldset>
                 ))}
               </div>
@@ -534,12 +533,14 @@ export function ManualProtocolDialog({
                   <Plus aria-hidden /> Add task
                 </Button>
               )}
-              <p className="type-caption text-text-muted" aria-live="polite">
+              {expectedTaskMinutes === null ? (
+                <Notice id="manual-task-minutes-summary" kind="problem" tabIndex={-1}>One condition has no eligible task. Add a task available to both conditions.</Notice>
+              ) : <p className="type-caption text-text-muted" aria-live="polite">
                 {expectedTaskMinutes === 0
                   ? "No task times entered."
-                  : `Recorded task time: ${expectedTaskMinutes} of ${form.sessionMinutes || "—"} minutes per participant.`}
-              </p>
-              {Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes && (
+                  : `Longest assigned task schedule: ${expectedTaskMinutes} of ${form.sessionMinutes || "—"} minutes.`}
+              </p>}
+              {expectedTaskMinutes !== null && Number.isInteger(sessionMinutes) && expectedTaskMinutes > sessionMinutes && (
                 <Notice id="manual-task-minutes-summary" kind="problem" tabIndex={-1}>
                   The assigned tasks total {expectedTaskMinutes} minutes, longer than this session. Shorten a task or increase the session length.
                 </Notice>
@@ -560,7 +561,7 @@ export function ManualProtocolDialog({
               <legend className="flex w-full items-baseline justify-between gap-2">
                 <h3 className="type-subhead text-text">Outcomes</h3>
                 <span className="type-caption text-text-muted" aria-live="polite">
-                  {selectedCount} of {MAX_OUTCOMES} selected
+                  {selectedCount} selected (maximum {MAX_OUTCOMES})
                 </span>
               </legend>
               {errorFor("manual-outcomes") && (
@@ -573,14 +574,15 @@ export function ManualProtocolDialog({
                 {measureOptions.map((measure) => {
                   const choice = choiceFor(measure);
                   const compatible = Boolean(choice?.recipeByDesign[form.design]);
+                  const checked = form.measures.includes(measure);
                   return (
                   <Checkbox
                     key={measure}
                     bordered
                     label={MEASURE_LABELS[measure] ?? measure}
                     description={choice && !compatible ? "No supported analysis for this design yet." : undefined}
-                    disabled={saving || (Boolean(choice) && !compatible && !form.measures.includes(measure))}
-                    checked={form.measures.includes(measure)}
+                    disabled={saving || (!checked && (selectedCount >= MAX_OUTCOMES || (Boolean(choice) && !compatible)))}
+                    checked={checked}
                     onChange={() => toggleMeasure(measure)}
                   />
                 ); })}

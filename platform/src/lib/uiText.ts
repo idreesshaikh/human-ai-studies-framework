@@ -245,7 +245,8 @@ export function measureOptionsFromMoves(
 export const MEASURE_LABELS: Record<string, string> = {
   "time to first green": "Time to first passing test",
   "test success": "Tests pass (yes/no)",
-  "overall workload": "Workload (raw TLX)",
+  "overall workload": "Workload (6-item raw TLX)",
+  "overall workload (adapted TLX)": "Workload (5-item adapted TLX)",
   "self-rated comprehension": "Self-rated code understanding",
   "self-reported AI use": "Self-reported AI use",
 };
@@ -262,6 +263,8 @@ const EYEBROW_BY_SECTION: Record<string, string> = {
 };
 
 export const PLAN_PART_LABEL: Record<string, string> = {
+  "study-design": "Study design",
+  "study-setup": "Study setup",
   questions: "Research questions",
   design: "Design",
   participants: "Participants",
@@ -290,9 +293,10 @@ export function planValueText(
   names: Record<string, string> = {},
 ): string[] {
   if (Array.isArray(value)) {
-    const items = value.map((v) => String(v));
+    const items = value.map((v) => String(v).trim()).filter(Boolean);
+    if (items.length === 0) return [];
     if (field === "conditions") return [items.join(" vs ")];
-    if (field === "measureIds") return items.map((id) => names[id] ?? id);
+    if (field === "measureIds") return items.map((id) => MEASURE_LABELS[names[id]] ?? names[id] ?? id);
     return items;
   }
   if (value === undefined || value === null || value === "" || value === 0) return [];

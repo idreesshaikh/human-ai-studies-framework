@@ -130,22 +130,12 @@ export function StreamingTurn({
   );
 }
 
-/* Quiet caption, not a toolbar: the shortcuts act on the focused card. The
- * "?" is a real button so the same text is reachable by keyboard. */
 function KeyHint() {
-  const hint = "With a card focused: A accept, R reject, U undo.";
   return (
-    <p className="flex items-center gap-2 type-caption text-text-muted">
-      <span>A accept · R reject · U undo</span>
-      <button
-        type="button"
-        className="inline-flex size-6 items-center justify-center rounded-chip border border-border type-caption text-text-muted hover:text-text"
-        title={hint}
-        aria-label={`Keyboard shortcuts. ${hint}`}
-      >
-        ?
-      </button>
-    </p>
+    <details className="type-caption text-text-muted">
+      <summary className="cursor-pointer">Keyboard shortcuts</summary>
+      <p className="mt-1">Focus a decision, then press A to accept, R to reject or U to undo.</p>
+    </details>
   );
 }
 

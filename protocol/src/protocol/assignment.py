@@ -44,8 +44,18 @@ def _eligible(task: dict, condition: str) -> bool:
     return not allowed or condition in allowed
 
 
-def assign(protocol: dict, participant_index: int) -> list[Block]:
-    """The ordered blocks for one participant, 0-based index."""
+def assign(
+    protocol: dict,
+    participant_index: int,
+    *,
+    between_condition: str | None = None,
+) -> list[Block]:
+    """The ordered blocks for one participant, 0-based index.
+
+    ``between_condition`` pins a parallel participant to an allocation already
+    drawn and stored on their enrollment token. Omitting it keeps the stable
+    round-robin schedule used by previews, simulations and older callers.
+    """
     if participant_index < 0:
         raise ProtocolError("participant_index must be 0 or greater")
     conditions = list(protocol.get("conditions") or [])
@@ -54,24 +64,39 @@ def assign(protocol: dict, participant_index: int) -> list[Block]:
     tasks = tasks_of(protocol)
     participants = protocol.get("participants") or {}
     within = participants.get("design") == "within-subjects"
+    if between_condition is not None:
+        if within:
+            raise ProtocolError(
+                "a within-subjects participant cannot be pinned to one condition"
+            )
+        if between_condition not in conditions:
+            raise ProtocolError(
+                f"condition {between_condition!r} is not declared in the protocol"
+            )
     # Counterbalancing is what rotation is *for*; without it every participant gets the
     # identical order, which is a defensible choice only when the researcher made it
     # deliberately.
     rotate = participant_index if participants.get("counterbalanced") else 0
 
     if not within:
-        condition = conditions[participant_index % len(conditions)]
-        eligible = [t for t in tasks if _eligible(t, condition)] or tasks
+        condition = between_condition or conditions[participant_index % len(conditions)]
+        eligible = [t for t in tasks if _eligible(t, condition)]
+        if not eligible:
+            raise ProtocolError(
+                f"protocol declares no task that can run under condition {condition!r}"
+            )
         ordered = _rotated(eligible, rotate)
-        return [
-            Block(i, task["id"], condition) for i, task in enumerate(ordered)
-        ]
+        return [Block(i, task["id"], condition) for i, task in enumerate(ordered)]
 
     # The two rotations must be independent.
     ordered_conditions = _rotated(conditions, rotate)
     blocks: list[Block] = []
     for position, condition in enumerate(ordered_conditions):
-        eligible = [t for t in tasks if _eligible(t, condition)] or tasks
+        eligible = [t for t in tasks if _eligible(t, condition)]
+        if not eligible:
+            raise ProtocolError(
+                f"protocol declares no task that can run under condition {condition!r}"
+            )
         identity = conditions.index(condition)
         task = eligible[(participant_index + identity) % len(eligible)]
         blocks.append(Block(position, task["id"], condition))
@@ -123,4 +148,11 @@ def assignment_warnings(protocol: dict) -> list[str]:
                 "confounded, so a difference between conditions could be a "
                 "difference between tasks."
             )
+    if tasks:
+        for condition in conditions:
+            if not any(_eligible(task, condition) for task in tasks):
+                warnings.append(
+                    f"No task is declared for condition {condition!r}; the run "
+                    "cannot assign a task to every participant in that condition."
+                )
     return warnings

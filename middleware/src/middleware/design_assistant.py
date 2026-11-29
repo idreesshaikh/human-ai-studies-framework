@@ -139,7 +139,7 @@ def _resolve_grounding(s: Session, refs: tuple[str, ...]) -> list[dict]:
 
 
 def researcher_texts(s: Session, study_id: str | None) -> list[str]:
-    """Everything the *researcher* has said in this study, oldest first."""
+    """Visible researcher messages in this study, oldest first."""
     if study_id is None:
         return []
     return list(
@@ -148,6 +148,7 @@ def researcher_texts(s: Session, study_id: str | None) -> list[str]:
             .where(
                 ConversationTurn.study_id == study_id,
                 ConversationTurn.role == "researcher",
+                ConversationTurn.redacted == 0,
             )
             .order_by(ConversationTurn.seq)
         )
@@ -162,13 +163,15 @@ def _turns(s: Session, study_id: str | None) -> list[dict]:
     return [
         {
             "role": row.role,
-            "text": "" if row.redacted else row.text,
+            "text": row.text,
             "source": row.source,
             "questions": row.questions or [],
         }
         for row in s.scalars(
             select(ConversationTurn)
-            .where(ConversationTurn.study_id == study_id)
+            .where(
+                ConversationTurn.study_id == study_id, ConversationTurn.redacted == 0
+            )
             .order_by(ConversationTurn.seq)
         )
     ]
@@ -241,10 +244,16 @@ def _retrieve(s: Session, text: str, study_id: str | None) -> list[dict]:
     """The literature this turn may cite, retrieved before the model is asked
     anything, so it can only cite what was actually retrieved."""
     said = researcher_texts(s, study_id)
-    parts = dict.fromkeys(
-        (*said[:_RETRIEVAL_ANCHORS], *said[-_RETRIEVAL_RECENT:], text)
+    # A correction must reach the search even if an earlier brief filled the
+    # character budget. The opening supplies the topic for short follow-ups.
+    history = dict.fromkeys(
+        [*said[:_RETRIEVAL_ANCHORS], *reversed(said[-_RETRIEVAL_RECENT:])]
     )
-    query = " ".join(parts).strip()[:_RETRIEVAL_CHARS]
+    history.pop(text, None)
+    remaining = max(0, _RETRIEVAL_CHARS - len(text)) // max(1, len(history))
+    query = " ".join(
+        [text, *(part[: max(0, remaining - 1)] for part in history)]
+    ).strip()[:_RETRIEVAL_CHARS]
     # A query the local corpus answers weakly also asks Semantic Scholar,
     # within a short time budget; what it finds joins the corpus.
     return matching.match_papers(

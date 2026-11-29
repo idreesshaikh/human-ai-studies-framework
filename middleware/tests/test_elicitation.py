@@ -157,7 +157,7 @@ def test_a_described_study_can_reach_a_design_in_a_later_turn(client, monkeypatc
     _ask(client, SKETCH)
     reply = _ask(client, "what design and statistics should I use?")
     assert reply["understanding"]["readyForDesign"] is True
-    assert any(m["patch"]["part"] == "design" for m in reply["moves"])
+    assert any(m["patch"]["part"] == "study-design" for m in reply["moves"])
 
 
 @pytest.mark.parametrize("question", ["Why did you give me this?", "Why that design?"])

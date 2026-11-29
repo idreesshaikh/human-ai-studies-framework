@@ -17,7 +17,7 @@ from middleware.db import (
 )
 from middleware.settings import Settings
 
-from middleware import assistant, paper_index
+from middleware import assistant, design_assistant, paper_index
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _POST_JSON = assistant._post_json
@@ -148,6 +148,52 @@ def test_recommendations_surface_the_two_demo_papers(client):
     rec_refs = {r["ref"] for r in reply["recommendations"]}
     assert "corpus:trust-in-ai-code-generation" in rec_refs
     assert "corpus:insecure-code-with-ai-assistants" in rec_refs
+
+
+def test_literature_search_keeps_the_current_topic_after_a_long_brief(
+    client, tmp_path, monkeypatch
+):
+    factory = make_session_factory(f"sqlite:///{tmp_path / 'test.sqlite3'}")
+    with factory() as session:
+        for seq, (role, text, hidden) in enumerate(
+            [
+                ("researcher", "Debugging time. " * 600, False),
+                ("researcher", "Withdrawn cohort details", True),
+                ("platform", "Withdrawn question", True),
+                ("researcher", "Use a matched task for each condition.", False),
+            ]
+        ):
+            session.add(
+                ConversationTurn(
+                    id=f"history-{seq}",
+                    study_id=STUDY,
+                    seq=seq,
+                    role=role,
+                    text=text,
+                    author=role,
+                    redacted=hidden,
+                    created_at="",
+                )
+            )
+        session.commit()
+        current = "We have changed the primary outcome to code comprehension."
+        queries = []
+
+        def capture(session, query, **kwargs):
+            queries.append(query)
+            return []
+
+        monkeypatch.setattr(design_assistant.matching, "match_papers", capture)
+        design_assistant._retrieve(session, current, STUDY)
+        assert [turn["role"] for turn in design_assistant._turns(session, STUDY)] == [
+            "researcher",
+            "researcher",
+        ]
+        (query,) = queries
+        assert query.startswith(current)
+        assert "Debugging time" in query and "matched task" in query
+        assert "Withdrawn" not in query
+        assert len(query) <= design_assistant._RETRIEVAL_CHARS
 
 
 def test_recommendations_survive_a_conversation_reload(client):
@@ -355,7 +401,7 @@ def test_rejecting_a_move_keeps_it_out_of_the_draft(client):
     compiled draft.
     """
     reply = _ask(client, _STUDY_SKETCH)
-    questions = next(m for m in reply["moves"] if m["patch"]["part"] == "questions")
+    questions = next(m for m in reply["moves"] if m["patch"]["part"] == "study-design")
     for m in reply["moves"]:
         _accept(
             client, m["moveId"], status="rejected" if m is questions else "accepted"
@@ -372,7 +418,7 @@ def test_undoing_a_decision_reopens_the_move(client, tmp_path):
     A decided card can be reopened back to 'proposed'  -  undo, not just accept/reject.
     """
     reply = _ask(client, _STUDY_SKETCH)
-    card = next(m for m in reply["moves"] if m["patch"]["part"] == "questions")
+    card = next(m for m in reply["moves"] if m["patch"]["part"] == "study-design")
     question = card["patch"]["plan"]["researchQuestions"][0]
     move_id = card["moveId"]
 
@@ -678,10 +724,10 @@ def _read_move_order(client: TestClient) -> list[str]:
 
 
 def test_moves_keep_proposal_order_across_decisions(client, tmp_path):
-    """The one surfaced card keeps its sequence across decisions."""
+    """The two grouped review cards keep their sequence across decisions."""
     reply = _ask(client, "I think junior developers over-trust AI-generated code")
     proposed = [m["moveId"] for m in reply["moves"]]
-    assert len(proposed) == 6
+    assert len(proposed) == 2
 
     middle = proposed[len(proposed) // 2]
     _accept(client, middle, status="accepted")
@@ -692,7 +738,7 @@ def test_moves_keep_proposal_order_across_decisions(client, tmp_path):
     factory = make_session_factory(f"sqlite:///{tmp_path / 'test.sqlite3'}")
     with factory() as s:
         seqs = [s.get(DesignMoveRow, mid).seq for mid in proposed]
-    assert seqs == list(range(1, len(proposed) + 1))
+    assert seqs == [1, 2]
 
 
 def test_conversation_read_orders_moves_by_seq_not_row_order(client, tmp_path):

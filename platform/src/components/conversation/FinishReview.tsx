@@ -134,7 +134,7 @@ export function FinishReview({
                   {section.heading === "Session" && tasks.length === 0 && <p className="mt-1 type-note text-text-muted">No separate tasks are recorded. The session description is used as one task.</p>}
                   {section.heading === "Session" && withinSubjects && conditions.length > 1 && tasks.length < conditions.length && (
                     <Notice kind="note" className="mt-2">
-                      This within-subjects design has {tasks.length || 1} {tasks.length === 1 || tasks.length === 0 ? "task" : "tasks"} for {conditions.length} conditions. Participants will repeat a task, which may affect the comparison.
+                      {tasks.length || 1} {tasks.length > 1 ? "tasks" : "task"} for {conditions.length} conditions. Participants will repeat a task. If you planned distinct tasks, add each one in Edit details.
                     </Notice>
                   )}
                 </section>

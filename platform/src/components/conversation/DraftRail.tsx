@@ -79,8 +79,6 @@ export function DraftRail({
     ? "Restoring your latest decisions."
     : compileErrors && compileErrors.length > 0
       ? "Needs a correction before it can run."
-    : ready
-      ? "Ready to review and apply."
       : null;
 
   return (
@@ -105,7 +103,6 @@ export function DraftRail({
                 )}
               </>
             )}
-            {ready && " Review the draft."}
           </p>
           <ProtocolGuide />
         </div>
