@@ -673,12 +673,14 @@ await context.route("**/*", (route) => {
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await page.getByRole("heading", { name: "Plan participant recruitment" }).waitFor();
   const outcomeDistribution = page.getByRole("combobox", { name: "Outcome distribution", exact: true });
-  await outcomeDistribution.click();
+  await expect(outcomeDistribution).toBeEnabled();
+  await outcomeDistribution.press("Enter");
+  const outcomeOptions = page.getByRole("listbox");
+  await expect(outcomeOptions).toBeVisible();
   check(
-    await page.getByRole("option", { name: "Log-normal (completion times)", exact: true }).count() === 0,
+    await outcomeOptions.getByRole("option", { name: "Log-normal (completion times)", exact: true }).count() === 0,
     "paired Wilcoxon plans do not offer unsupported log-normal assumptions",
   );
-  check(await outcomeDistribution.isEnabled(), "paired Wilcoxon keeps supported distributions selectable");
   check(
     await page.getByText(/Log-normal assumptions are not supported for paired Wilcoxon plans/).isVisible(),
     "paired planner explains why log-normal assumptions are unavailable for Wilcoxon",
@@ -688,6 +690,9 @@ await context.route("**/*", (route) => {
       await page.getByText("Use the same units as the effect.", { exact: true }).count() === 1,
     "paired raw completion-time assumptions state their outcome units",
   );
+  // An outside press can dismiss the listbox without submitting the form.
+  await page.keyboard.press("Escape");
+  await expect(outcomeOptions).toBeHidden();
   const manualPlanResponse = page.waitForResponse((response) =>
     response.url().endsWith(`/studies/${bare}/plan`) && response.request().method() === "POST",
   );
