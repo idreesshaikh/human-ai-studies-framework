@@ -472,7 +472,7 @@ export function ManualProtocolDialog({
                     onChange={(e) => set({ participantDescription: e.target.value })}
                   />
                 </Field>
-                <Field id="manual-planned" label="Planned participants" required hint={`${minParticipants} to 1000${form.design === "between-subjects" ? "; at least 3 per condition" : ""}.`} error={errorFor("manual-planned")}>
+                <Field id="manual-planned" label="Planned participants" required hint={`${minParticipants} to 1000 total.`} error={errorFor("manual-planned")}>
                   <Input type="number" inputMode="numeric" min={minParticipants} max={1000} stepper quantity value={form.plannedParticipants} onChange={(e) => set({ plannedParticipants: e.target.value })} />
                 </Field>
                 <Field id="manual-minutes" label="Session length" required hint="Minutes, 15 to 180." error={errorFor("manual-minutes")}>
@@ -486,43 +486,45 @@ export function ManualProtocolDialog({
               <p className="max-w-reading type-note text-text-muted">
                 {form.design === "within-subjects"
                   ? "Participants do one task per condition. Tasks rotate across participants."
-                  : "Each participant completes the task list under their assigned condition."}
-                {" "}Expected times are optional; together they should fit the session.
+                  : "Participants complete the task list in their assigned condition."}
               </p>
               <div className="flex flex-col gap-4">
                 {tasks.map((task, index) => (
                   <fieldset key={task.key} className="flex min-w-0 flex-col gap-3 rounded-card border border-border p-3">
                     <legend className="px-1 type-label text-text">Task {index + 1}</legend>
-                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <div className={tasks.length > 1 ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]" : undefined}>
                       <Field id={`manual-task-title-${index}`} label="Task name (optional)" hint="Defaults to the first sentence of the task." error={errorFor(`manual-task-title-${index}`)}>
                         <Input maxLength={80} value={task.title} onChange={(e) => updateTask(index, { title: e.target.value })} />
                       </Field>
-                      <div className="flex items-end gap-1">
+                      {tasks.length > 1 && <div className="flex items-end gap-1">
                         <Button type="button" variant="outline" size="icon" aria-label={`Move task ${index + 1} up`} disabled={index === 0 || saving} onClick={() => moveTask(index, -1)}>
                           <ArrowUp aria-hidden />
                         </Button>
                         <Button type="button" variant="outline" size="icon" aria-label={`Move task ${index + 1} down`} disabled={index === tasks.length - 1 || saving} onClick={() => moveTask(index, 1)}>
                           <ArrowDown aria-hidden />
                         </Button>
-                        <Button type="button" variant="subtle" size="sm" aria-label={`Remove task ${index + 1}`} disabled={tasks.length === 1 || saving} onClick={() => setTasks((current) => current.filter((_, i) => i !== index))}>
+                        <Button type="button" variant="subtle" size="sm" aria-label={`Remove task ${index + 1}`} disabled={saving} onClick={() => setTasks((current) => current.filter((_, i) => i !== index))}>
                           <X aria-hidden /> Remove
                         </Button>
-                      </div>
+                      </div>}
                     </div>
                     <Field id={index === 0 ? "manual-task" : `manual-task-desc-${index}`} label="What participants do" required error={errorFor(index === 0 ? "manual-task" : `manual-task-desc-${index}`)}>
                       <Textarea autoGrow rows={2} maxLength={5000} value={task.description} onChange={(e) => updateTask(index, { description: e.target.value })} />
                     </Field>
-                    <Field id={`manual-task-minutes-${index}`} label="Expected task time" hint="Optional." error={errorFor(`manual-task-minutes-${index}`)}>
+                    <Field id={`manual-task-minutes-${index}`} label="Expected task time (optional)" error={errorFor(`manual-task-minutes-${index}`)}>
                       <Input type="number" inputMode="numeric" min={1} max={180} step={1} unit="min" value={task.minutes} onChange={(e) => updateTask(index, { minutes: e.target.value })} />
                     </Field>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field id={`manual-task-materials-${index}`} label="Materials or code location" hint="Optional: repository, project path, or archive.">
-                        <Input maxLength={600} value={task.materials} onChange={(e) => updateTask(index, { materials: e.target.value })} />
-                      </Field>
-                      <Field id={`manual-task-version-${index}`} label="Task version or revision" hint="Optional: release, branch, or commit.">
-                        <Input maxLength={120} value={task.version} onChange={(e) => updateTask(index, { version: e.target.value })} />
-                      </Field>
-                    </div>
+                    <details className="border-t border-border pt-2">
+                      <summary className="cursor-pointer rounded-control py-2 type-control text-text">Materials and version</summary>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        <Field id={`manual-task-materials-${index}`} label="Materials or code location" hint="Repository, project path, or archive.">
+                          <Input maxLength={600} value={task.materials} onChange={(e) => updateTask(index, { materials: e.target.value })} />
+                        </Field>
+                        <Field id={`manual-task-version-${index}`} label="Task version or revision" hint="Release, branch, or commit.">
+                          <Input maxLength={120} value={task.version} onChange={(e) => updateTask(index, { version: e.target.value })} />
+                        </Field>
+                      </div>
+                    </details>
                   </fieldset>
                 ))}
               </div>

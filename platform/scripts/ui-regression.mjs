@@ -533,6 +533,35 @@ await context.route("**/*", (route) => {
     await page.close();
   }
   {
+    const page = await context.newPage();
+    await page.route(`${base}/studies`, (route) => route.fulfill({
+      json: Array.from({ length: 1080 }, (_, index) => {
+        const number = String(index + 1).padStart(4, "0");
+        return { id: `study-${number}`, name: `Study ${number}`, projectSlug: "implicit", hasProtocol: false, role: "owner" };
+      }),
+    }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/home`);
+    const results = page.getByRole("list", { name: "Study results" });
+    const search = page.getByRole("searchbox", { name: "Search studies" });
+    await expect(results.getByRole("listitem")).toHaveCount(12);
+    await page.getByRole("button", { name: "Next studies page" }).click();
+    await expect(results.getByRole("link", { name: /^Study 0013/ })).toBeVisible();
+    await search.fill("study 1080");
+    await expect(results.getByRole("listitem")).toHaveCount(1);
+    await expect(results.getByRole("link", { name: /^Study 1080/ })).toBeVisible();
+    await search.fill("no match");
+    await expect(page.getByText("No matching studies.", { exact: true })).toBeVisible();
+    await search.fill("");
+    await expect(results.getByRole("link", { name: /^Study 0001/ })).toBeVisible();
+    if (values.screenshots) {
+      await settleVisual(page);
+      await page.screenshot({ path: join(values.screenshots, "study-list-1080-mobile.png") });
+    }
+    check(true, "a 1080-study workspace can page, search, and clear its filter");
+    await page.close();
+  }
+  {
     // A theme applied with no saved preference behind it (the sign-in
     // toggle, or a save that failed) is still what is on screen.
     const page = await context.newPage();
@@ -921,6 +950,7 @@ await context.route("**/*", (route) => {
     "manual-minutes": "45", "manual-task": "Fix the first failing test.",
   })) await taskPage.locator(`#${id}`).fill(text);
   await taskPage.getByRole("checkbox", { name: "Time to first passing test" }).check();
+  await expect(taskPage.getByRole("button", { name: "Remove task 1", exact: true })).toBeHidden();
   await taskPage.getByRole("button", { name: "Add task", exact: true }).click();
   await taskPage.locator("#manual-task-desc-1").fill("Fix the second failing test.");
   await taskPage.locator("#manual-task-minutes-0").fill("15");
@@ -928,6 +958,9 @@ await context.route("**/*", (route) => {
   await taskPage.getByRole("button", { name: "Add task", exact: true }).click();
   await taskPage.locator("#manual-task-desc-2").fill("Fix the third failing test.");
   await taskPage.locator("#manual-task-minutes-2").fill("10");
+  await expect(taskPage.locator("#manual-task-materials-2")).toBeHidden();
+  const thirdTask = taskPage.getByRole("group", { name: "Task 3", exact: true });
+  await thirdTask.getByText("Materials and version", { exact: true }).press("Enter");
   await taskPage.locator("#manual-task-materials-2").fill("fixtures/third-task");
   await taskPage.locator("#manual-task-version-2").fill("commit-a1b2c3");
   const taskSave = taskPage.waitForResponse((response) => response.url().endsWith(`/studies/${taskStudy}/quick-protocol`) && response.request().method() === "POST");
